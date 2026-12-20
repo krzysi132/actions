@@ -1,0 +1,66 @@
+name: CI
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  DOTNET_VERSION: "10.0.x"
+  APP_PROJECT: src/MyApp/MyApp.csproj
+  TEST_PROJECT: tests/MyApp.Tests/MyApp.Tests.csproj
+
+jobs:
+  format:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: ${{ env.DOTNET_VERSION }}
+      - name: Check app formatting
+        run: dotnet format "$APP_PROJECT" --verify-no-changes
+      - name: Check test formatting
+        run: dotnet format "$TEST_PROJECT" --verify-no-changes
+
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: ${{ env.DOTNET_VERSION }}
+      - name: Restore
+        run: dotnet restore "$APP_PROJECT"
+      - name: Build
+        run: dotnet build "$APP_PROJECT" --configuration Release --no-restore
+      - name: Run
+        run: dotnet run --project "$APP_PROJECT" --configuration Release --no-build
+
+  test:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: ${{ env.DOTNET_VERSION }}
+      - name: Test
+        run: dotnet test "$TEST_PROJECT" --logger "trx;LogFileName=test-results.trx" --results-directory ./TestResults
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: test-results
+          path: ./TestResults
+          if-no-files-found: error
+          retention-days: 7
